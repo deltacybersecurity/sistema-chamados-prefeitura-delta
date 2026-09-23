@@ -556,9 +556,13 @@
         });
     }
 
-    // "mensagem de técnico" = autor diferente do nome do solicitante e diferente de "Sistema".
+    // "mensagem de técnico" = não é do dono do chamado nem do "Sistema". As mensagens
+    // novas trazem autorUid (comparado com ownerUid) — imune a homônimo. As antigas,
+    // sem autorUid, caem no casamento por nome (pode confundir homônimos).
     function ehTecnico(m, c) {
-        return (m.autor || '').trim().toLowerCase() !== (c.nome || '').trim().toLowerCase() && m.autor !== 'Sistema';
+        if (m.autor === 'Sistema') return false;
+        if (m.autorUid) return m.autorUid !== c.ownerUid;
+        return (m.autor || '').trim().toLowerCase() !== (c.nome || '').trim().toLowerCase();
     }
 
     function cardHtml(id, c) {
@@ -646,7 +650,7 @@
             const agora = new Date().toLocaleString('pt-BR');
             // Ao responder marco como lidas só as mensagens do técnico (eu as vi); preservo o recibo das minhas.
             const novas = (dados.mensagens || []).map(m => ehTecnico(m, dados) ? { ...m, lido: true } : m);
-            const nova = { autor: perfil.nome, texto: p.texto || '(anexo enviado)', data: agora, lido: false };
+            const nova = { autor: perfil.nome, autorUid: perfil.uid, texto: p.texto || '(anexo enviado)', data: agora, lido: false };
             if (anexos.length) nova.anexos = anexos;
             novas.push(nova);
             await updateDoc(ref, { mensagens: novas });
@@ -878,7 +882,7 @@
                 : [];
             const agora = new Date().toLocaleString('pt-BR');
             const novas = (respMsgsAtuais || []).map(m => ({ ...m, lido: true }));
-            const nova = { autor: perfil.nome, texto: txt || '(anexo enviado)', data: agora, lido: false };
+            const nova = { autor: perfil.nome, autorUid: perfil.uid, texto: txt || '(anexo enviado)', data: agora, lido: false };
             if (anexos.length) nova.anexos = anexos;
             novas.push(nova);
             await updateDoc(doc(db, 'chamados', respId), { mensagens: novas });

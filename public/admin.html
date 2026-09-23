@@ -1060,8 +1060,14 @@ function nomeDoOwner(uid,fallbackChamado){
 }
 function iniciaisChat(nome){const p=(nome||'').trim().split(/\s+/);return((p[0]?.[0]||'')+(p[1]?.[0]||'')).toUpperCase()||'?';}
 function millisCriacao(c){return c.dataCriacao?.toMillis?.()||0;}
-// "mensagem do usuário" = autor bate com o nome do solicitante do chamado (mensagens de técnicos têm o nome do técnico).
-function ehDoUsuario(m,c){return (m.autor||'').trim().toLowerCase()===(c.nome||'').trim().toLowerCase();}
+// "mensagem do usuário" = enviada pelo dono do chamado. As mensagens novas trazem
+// autorUid (comparado com ownerUid) — imune a homônimo entre técnico e solicitante.
+// As antigas, sem autorUid, caem no casamento por nome (pode confundir homônimos).
+function ehDoUsuario(m,c){
+    if(m.autor==='Sistema')return false;
+    if(m.autorUid)return m.autorUid===c.ownerUid;
+    return (m.autor||'').trim().toLowerCase()===(c.nome||'').trim().toLowerCase();
+}
 function naoLidasChamado(c){return (c.mensagens||[]).filter(m=>ehDoUsuario(m,c)&&!m.lido).length;}
 // Uma conversa por CHAMADO (antes era uma por usuário): cada chamado tem seu chat próprio.
 function listaConversas(){
@@ -1114,9 +1120,9 @@ function reciboMsg(m){
     const lida=m.lido===true;
     return `<span class="msg-status ${lida?'lida':'enviada'}" title="${lida?'Visualizada':'Enviada'}"><i class="bi ${lida?'bi-check-all':'bi-check2'}"></i></span>`;
 }
-function bolhaMsgChat(m,nomeUsuario){
+function bolhaMsgChat(m,c){
     if(m.autor==='Sistema')return `<div class="msg-sistema">${esc(m.texto)}${m.data?` · <small>${esc(m.data)}</small>`:''}</div>`;
-    const doUsuario=(m.autor||'').trim().toLowerCase()===(nomeUsuario||'').trim().toLowerCase();
+    const doUsuario=ehDoUsuario(m,c);
     // Mostra sempre o autor (qual técnico respondeu / o usuário). O recibo só vale para as minhas mensagens.
     return `<div class="chat-msg-wrap ${doUsuario?'theirs':'mine'}">
         <span class="chat-msg-autor">${esc(m.autor)}</span>
@@ -1152,7 +1158,7 @@ function renderConversa(chamadoId){
     const st=c.status==="Concluído"?'Finalizado':(c.tecnicoResponsavel?'Em atendimento':'Aguardando técnico');
     let html=`<div class="chat-sep"><b>${esc(c.titulo||'Chamado')}</b> · ${esc(c.urgencia||'—')} · aberto em ${dt?esc(dt.toLocaleDateString('pt-BR')):'—'} · <span class="chat-sep-status">${st}</span></div>`;
     const ms=c.mensagens||[];
-    if(ms.length)ms.forEach(m=>{html+=bolhaMsgChat(m,c.nome);});
+    if(ms.length)ms.forEach(m=>{html+=bolhaMsgChat(m,c);});
     else html+=`<div class="msg-sistema">Nenhuma mensagem neste chamado ainda.</div>`;
     // Bolhas otimistas (enviando/falhou) deste chamado, ainda não confirmadas no Firestore.
     pendentesChat.filter(p=>p.chamadoId===id).forEach(p=>{html+=bolhaPendenteChat(p);});
@@ -1216,7 +1222,7 @@ async function tentarEnviarPendente(p){
         const agora=new Date().toLocaleString('pt-BR');
         // Ao responder marco como lidas só as mensagens DO USUÁRIO (eu as vi); preservo o recibo das minhas.
         const novas=(dados.mensagens||[]).map(m=>ehDoUsuario(m,dados)?{...m,lido:true}:m);
-        const nova={autor:tNome,texto:p.texto||'(anexo enviado)',data:agora,lido:false};
+        const nova={autor:tNome,autorUid:auth.currentUser.uid,texto:p.texto||'(anexo enviado)',data:agora,lido:false};
         if(anexos.length)nova.anexos=anexos;
         novas.push(nova);
         await updateDoc(ref,{mensagens:novas});
@@ -1304,7 +1310,7 @@ document.getElementById('btnEnviarRespTec').onclick=async()=>{
         const anexos=arquivosRespTec.length?await subirAnexos(await auth.currentUser.getIdToken(),idRespTec,'mensagens',arquivosRespTec):[];
         const agora=new Date().toLocaleString('pt-BR');
         const novas=(msgsRespTec||[]).map(m=>({...m,lido:true}));
-        const nova={autor:tNome,texto:txt||'(anexo enviado)',data:agora,lido:false};
+        const nova={autor:tNome,autorUid:auth.currentUser.uid,texto:txt||'(anexo enviado)',data:agora,lido:false};
         if(anexos.length)nova.anexos=anexos;
         novas.push(nova);
         await updateDoc(doc(db,"chamados",idRespTec),{mensagens:novas});
