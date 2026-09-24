@@ -26,6 +26,12 @@ server {
     # uploads maiores que 1MB com "413 Request Entity Too Large".
     client_max_body_size 60m;
 
+    # Nada de código-fonte, chaves ou repositório pela web (se a pasta
+    # publicada tiver .git/, server/ etc., a chave do Firebase vaza).
+    location ~ /\.                                   { deny all; return 404; }
+    location ~ ^/(server|venv|deploy|html|public)(/|$) { deny all; return 404; }
+    location ~ \.(py|pyc|json|md|lock|service|example|env|gz)$ { deny all; return 404; }
+
     # --- Upload de anexos: encaminha pro Flask ---
     location /api/ {
         proxy_pass http://127.0.0.1:5001;

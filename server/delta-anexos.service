@@ -1,26 +1,35 @@
 # systemd unit para manter a API de anexos (Flask/gunicorn) sempre no ar,
 # reiniciando sozinha se cair ou se a VPS reiniciar.
 #
-# Instalação (na VPS):
-#   sudo cp server/delta-anexos.service /etc/systemd/system/
-#   # ajuste User, WorkingDirectory e ExecStart conforme o caminho real do projeto
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now delta-anexos
-#   sudo systemctl status delta-anexos      # deve ficar "active (running)"
-#   journalctl -u delta-anexos -f           # ver logs em tempo real
+# A API fica em /opt/delta-anexos, FORA da pasta pública do site — assim a
+# chave do Firebase e os uploads nunca são servidos direto pelo nginx.
+#
+# Instalação (na VPS, como root):
+#   mkdir -p /opt/delta-anexos/uploads
+#   cp server/app.py server/requirements.txt /opt/delta-anexos/
+#   cp <chave>.json /opt/delta-anexos/sistema-chamados-firebase-adminsdk.json
+#   apt install python3-venv
+#   python3 -m venv /opt/delta-anexos/venv
+#   /opt/delta-anexos/venv/bin/pip install -r /opt/delta-anexos/requirements.txt
+#   chown -R www-data:www-data /opt/delta-anexos
+#   chmod 600 /opt/delta-anexos/sistema-chamados-firebase-adminsdk.json
+#   cp server/delta-anexos.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now delta-anexos
+#   systemctl status delta-anexos      # deve ficar "active (running)"
+#   journalctl -u delta-anexos -f      # ver logs em tempo real
 
 [Unit]
 Description=API de anexos - Sistema de Chamados Delta (Flask/gunicorn)
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=cyber
-# Caminho onde está a pasta server/ do projeto na VPS (AJUSTE se for diferente):
-WorkingDirectory=/home/cyber/sistema-chamados-prefeitura-delta/server
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/delta-anexos
 Environment=FIREBASE_CREDENTIALS_FILE=sistema-chamados-firebase-adminsdk.json
-# Usa o gunicorn do virtualenv criado em server/venv (AJUSTE se instalou de outro jeito):
-ExecStart=/home/cyber/sistema-chamados-prefeitura-delta/server/venv/bin/gunicorn app:app --bind 127.0.0.1:5001 --workers 2
+ExecStart=/opt/delta-anexos/venv/bin/gunicorn app:app --bind 127.0.0.1:5001 --workers 2 --timeout 120
 Restart=always
 RestartSec=3
 
