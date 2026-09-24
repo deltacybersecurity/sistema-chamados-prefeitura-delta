@@ -1206,7 +1206,7 @@ function selecionarArquivosChat(fileList){
 function bolhaPendenteChat(p){
     const anexosHtml=p.arquivos.length?`<div class="anexos-lista"><span class="anexo-item"><i class="bi bi-paperclip anexo-file-ico"></i><span class="anexo-item-nome">${p.arquivos.length} anexo(s)</span></span></div>`:'';
     const status=p.status==='falhou'
-        ?`<span class="msg-status falhou" title="Não enviada"><i class="bi bi-exclamation-circle-fill"></i> Não enviada · <a onclick="window.reenviarPendenteChat('${p.tempId}')">reenviar</a> · <a onclick="window.descartarPendenteChat('${p.tempId}')">descartar</a></span>`
+        ?`<span class="msg-status falhou" title="${esc(p.erro||'Não enviada')}"><i class="bi bi-exclamation-circle-fill"></i> Não enviada${p.erro?` (${esc(p.erro)})`:''} · <a onclick="window.reenviarPendenteChat('${p.tempId}')">reenviar</a> · <a onclick="window.descartarPendenteChat('${p.tempId}')">descartar</a></span>`
         :`<span class="msg-status enviando" title="Enviando..."><i class="bi bi-clock"></i></span>`;
     return `<div class="chat-msg-wrap mine pend-${p.status}">
         <span class="chat-msg-autor">${esc(tNome)}</span>
@@ -1228,7 +1228,7 @@ async function tentarEnviarPendente(p){
         await updateDoc(ref,{mensagens:novas});
         pendentesChat=pendentesChat.filter(x=>x!==p);   // sucesso: o snapshot traz a mensagem real
         if(chatFocoId)renderConversa(chatFocoId);
-    }catch(e){console.error('[chat] falha ao enviar',e);p.status='falhou';if(chatFocoId)renderConversa(chatFocoId);}
+    }catch(e){console.error('[chat] falha ao enviar',e);p.status='falhou';p.erro=e.message;if(chatFocoId)renderConversa(chatFocoId);}
 }
 window.reenviarPendenteChat=(tempId)=>{const p=pendentesChat.find(x=>x.tempId===tempId);if(p)tentarEnviarPendente(p);};
 window.descartarPendenteChat=(tempId)=>{pendentesChat=pendentesChat.filter(x=>x.tempId!==tempId);if(chatFocoId)renderConversa(chatFocoId);};

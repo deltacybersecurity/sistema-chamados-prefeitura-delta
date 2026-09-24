@@ -634,7 +634,7 @@
     function bolhaPendenteUChat(p) {
         const anexosHtml = p.arquivos.length ? `<div class="anexos-lista"><span class="anexo-item"><i class="bi bi-paperclip anexo-file-ico"></i><span class="anexo-item-nome">${p.arquivos.length} anexo(s)</span></span></div>` : '';
         const status = p.status === 'falhou'
-            ? `<span class="uchat-status falhou" title="Não enviada"><i class="bi bi-exclamation-circle-fill"></i> Não enviada · <a onclick="window.reenviarPendenteUChat('${p.tempId}')">reenviar</a> · <a onclick="window.descartarPendenteUChat('${p.tempId}')">descartar</a></span>`
+            ? `<span class="uchat-status falhou" title="${esc(p.erro || 'Não enviada')}"><i class="bi bi-exclamation-circle-fill"></i> Não enviada${p.erro ? ` (${esc(p.erro)})` : ''} · <a onclick="window.reenviarPendenteUChat('${p.tempId}')">reenviar</a> · <a onclick="window.descartarPendenteUChat('${p.tempId}')">descartar</a></span>`
             : `<span class="uchat-status enviando" title="Enviando..."><i class="bi bi-clock"></i></span>`;
         return `<div class="uchat-wrap me pend-${p.status}">
             <span class="uchat-autor">${esc(perfil.nome)}</span>
@@ -656,7 +656,7 @@
             await updateDoc(ref, { mensagens: novas });
             pendentesUChat = pendentesUChat.filter(x => x !== p);   // sucesso: o snapshot traz a mensagem real
             renderChatUsuario();
-        } catch (e) { console.error('[painel] falha ao enviar no chat', e); p.status = 'falhou'; renderChatUsuario(); }
+        } catch (e) { console.error('[painel] falha ao enviar no chat', e); p.status = 'falhou'; p.erro = e.message; renderChatUsuario(); }
     }
     window.reenviarPendenteUChat = (tempId) => { const p = pendentesUChat.find(x => x.tempId === tempId); if (p) tentarEnviarPendenteU(p); };
     window.descartarPendenteUChat = (tempId) => { pendentesUChat = pendentesUChat.filter(x => x.tempId !== tempId); renderChatUsuario(); };
@@ -889,7 +889,7 @@
             fecharModalResposta();
         } catch (e) {
             console.error('[painel] falha ao responder', e);
-            alert('Não foi possível enviar a mensagem.');
+            alert('Não foi possível enviar a mensagem.\n' + e.message);
         } finally {
             btn.disabled = false; btn.innerText = 'Enviar';
         }
@@ -933,16 +933,25 @@
                 mensagens: [],
                 anexos: []
             });
+            let erroAnexos = null;
             if (arquivosAbertura.length) {
                 btn.innerText = 'Enviando anexos...';
-                const anexos = await subirAnexos(await auth.currentUser.getIdToken(), novoRef.id, 'abertura', arquivosAbertura);
-                await updateDoc(novoRef, { anexos });
+                try {
+                    const anexos = await subirAnexos(await auth.currentUser.getIdToken(), novoRef.id, 'abertura', arquivosAbertura);
+                    await updateDoc(novoRef, { anexos });
+                } catch (e) {
+                    // O chamado já existe: não trato como falha geral, senão o usuário
+                    // tenta de novo e cria chamado duplicado.
+                    console.error('[painel] falha ao enviar anexos da abertura', e);
+                    erroAnexos = e.message;
+                }
             }
             document.getElementById('formChamado').reset();
             document.getElementById('formPanel').classList.remove('open');
             arquivosAbertura = [];
             redesenharPreviewAbertura();
             anexoErro.style.display = 'none';
+            if (erroAnexos) alert('Chamado registrado, mas os anexos não foram enviados.\n' + erroAnexos + '\nVocê pode enviá-los depois pelo chat do chamado.');
             tabAtual = 'andamento';
             document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'andamento'));
         } catch (err) {

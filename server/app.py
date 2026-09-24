@@ -94,22 +94,47 @@ def usuario_autenticado():
         raise ErroRequisicao('Token de autenticação ausente.', 401)
     token = cabecalho[len('Bearer '):].strip()
     try:
-        decodificado = auth.verify_id_token(token)
-    except Exception:
-        raise ErroRequisicao('Token de autenticação inválido ou expirado.', 401)
+        # clock_skew_seconds: tolera o relógio da VPS alguns segundos adiantado/
+        # atrasado em relação ao Google (senão dá "Token used too early").
+        decodificado = auth.verify_id_token(token, clock_skew_seconds=30)
+    except Exception as e:
+        app.logger.error('Falha ao validar token do Firebase: %r', e)
+        raise ErroRequisicao(f'Token de autenticação inválido ou expirado ({type(e).__name__}).', 401)
     return decodificado['uid']
 
 
 def usuario_pode_acessar_chamado(uid, chamado_id):
     """Autoriza só o dono do chamado ou um técnico (coleção 'admins') —
     o mesmo isolamento já usado nas regras do Firestore."""
-    doc_admin = db_firestore.collection('admins').document(uid).get()
-    if doc_admin.exists:
-        return True
-    doc_chamado = db_firestore.collection('chamados').document(chamado_id).get()
+    try:
+        doc_admin = db_firestore.collection('admins').document(uid).get(timeout=15)
+        if doc_admin.exists:
+            return True
+        doc_chamado = db_firestore.collection('chamados').document(chamado_id).get(timeout=15)
+    except Exception as e:
+        app.logger.error('Falha ao consultar o Firestore: %r', e)
+        raise ErroRequisicao(f'Servidor de anexos não conseguiu falar com o Firebase ({type(e).__name__}).', 502)
     if not doc_chamado.exists:
         raise ErroRequisicao('Chamado não encontrado.', 404)
     return doc_chamado.to_dict().get('ownerUid') == uid
+
+
+@app.route('/api/saude')
+def saude():
+    """Diagnóstico da ponte VPS -> Firebase: abrir http://SEU_IP/api/saude."""
+    resultado = {
+        'api': 'ok',
+        'projeto_firebase': firebase_admin.get_app().project_id,
+        'hora_vps_utc': time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime()),
+        'pasta_uploads_gravavel': os.access(UPLOAD_FOLDER, os.W_OK),
+    }
+    try:
+        db_firestore.collection('admins').limit(1).get(timeout=15)
+        resultado['firestore'] = 'ok'
+    except Exception as e:
+        app.logger.error('Diagnóstico: Firestore inacessível: %r', e)
+        resultado['firestore'] = f'erro: {type(e).__name__}'
+    return jsonify(resultado)
 
 
 @app.route('/api/chamados/<chamado_id>/anexos', methods=['POST'])

@@ -83,17 +83,31 @@ export async function subirAnexos(idToken, chamadoId, pasta, arquivos) {
     formData.append("pasta", pasta);
     arquivos.forEach(f => formData.append("arquivo", f));
 
-    const resp = await fetch(`${UPLOAD_API_ORIGIN}/api/chamados/${encodeURIComponent(chamadoId)}/anexos`, {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${idToken}` },
-        body: formData
-    });
+    let resp;
+    try {
+        resp = await fetch(`${UPLOAD_API_ORIGIN}/api/chamados/${encodeURIComponent(chamadoId)}/anexos`, {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${idToken}` },
+            body: formData
+        });
+    } catch (e) {
+        throw new Error("Sem conexão com o servidor de anexos.");
+    }
     if (!resp.ok) {
+        // Erros da própria API vêm em JSON ({erro}); os do nginx vêm em HTML,
+        // então traduzo pelo status pra deixar claro onde está o problema.
         const corpo = await resp.json().catch(() => ({}));
-        throw new Error(corpo.erro || `Falha ao enviar anexos (HTTP ${resp.status}).`);
+        throw new Error(corpo.erro || mensagemErroHttp(resp.status));
     }
     const { anexos } = await resp.json();
     return anexos.map(a => ({ ...a, url: UPLOAD_API_ORIGIN + a.url }));
+}
+
+function mensagemErroHttp(status) {
+    if (status === 404 || status === 405) return `API de anexos não encontrada (HTTP ${status}) — falta o proxy /api/ no nginx.`;
+    if (status === 413) return "Arquivo grande demais para o servidor (HTTP 413) — ajuste client_max_body_size no nginx.";
+    if (status === 502 || status === 503 || status === 504) return `Servidor de anexos fora do ar (HTTP ${status}).`;
+    return `Falha ao enviar anexos (HTTP ${status}).`;
 }
 
 /** HTML dos anexos já enviados (cards/chat) — imagem clicável, demais arquivos como chip com ícone. */
