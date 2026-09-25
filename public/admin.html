@@ -187,6 +187,9 @@
         .section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px;flex-wrap:wrap;}
         .section-title{font-size:.9rem;font-weight:700;display:flex;align-items:center;gap:8px;}
         .section-title i{color:var(--accent);}
+        .seg-toggle{display:inline-flex;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:2px;gap:2px;}
+        .seg-toggle button{background:transparent;border:0;color:var(--text-muted);font:inherit;font-size:.74rem;font-weight:600;padding:5px 11px;border-radius:calc(var(--radius-sm) - 2px);cursor:pointer;}
+        .seg-toggle button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow);}
 
         /* Inputs */
         .adm-input,.adm-select,.adm-textarea{background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:var(--radius-sm);padding:7px 11px;font-size:.79rem;font-family:inherit;transition:border-color .15s,box-shadow .15s;}
@@ -539,6 +542,10 @@
     <div id="viewChamados" style="display:none;">
         <div class="section-head">
             <div class="section-title" id="viewTitle"><i class="bi bi-list-task"></i> Chamados</div>
+            <div class="seg-toggle" id="toggleEscopoPendentes" style="display:none;">
+                <button type="button" data-escopo="meus" class="on" onclick="window.trocarEscopoPendentes('meus')">Meus</button>
+                <button type="button" data-escopo="todos" onclick="window.trocarEscopoPendentes('todos')">Todos os técnicos</button>
+            </div>
         </div>
         <div id="gridChamados" class="grid-chamados"></div>
     </div>
@@ -793,9 +800,23 @@ window.trocarVisao=(filtro,el)=>{
         const icons={Pendentes:'bi-hourglass-split','Minha Fila':'bi-person-fill-check',Abertos:'bi-stars','Concluído':'bi-check-circle-fill'};
         const labels={Pendentes:'Pendentes','Minha Fila':'Minha Fila',Abertos:'Novos / Sem técnico','Concluído':'Histórico'};
         document.getElementById('viewTitle').innerHTML=`<i class="bi ${icons[filtro]||'bi-list-task'}"></i> ${labels[filtro]||filtro}`;
+        document.getElementById('toggleEscopoPendentes').style.display=filtro==='Pendentes'?'':'none';
         renderChamados(filtro);
     }
 };
+
+// Novo = ninguém capturou ainda. Pendente = capturado por mim e ainda não concluído ("Todos os técnicos" mostra os de todos).
+const ehNovo=c=>!c.tecnicoResponsavel&&c.status!=="Concluído";
+const ehEmAtendimento=c=>!!c.tecnicoResponsavel&&c.status!=="Concluído";
+const ehPendente=c=>ehEmAtendimento(c)&&c.tecnicoResponsavel===tNome;
+let escopoPendentes='meus';   // 'meus' | 'todos' (seletor na aba Pendentes)
+window.trocarEscopoPendentes=(escopo)=>{
+    escopoPendentes=escopo;
+    document.querySelectorAll('#toggleEscopoPendentes button').forEach(b=>b.classList.toggle('on',b.dataset.escopo===escopo));
+    renderChamados('Pendentes');
+};
+// Minha Fila = chamados que eu encerrei (fiquei como responsável e finalizei).
+const ehMinhaFila=c=>c.tecnicoResponsavel===tNome&&c.status==="Concluído";
 
 function buildCardHtml(c,id){
     const dt=c.dataCriacao?.toDate();
@@ -806,7 +827,7 @@ function buildCardHtml(c,id){
     const resp=c.tecnicoResponsavel;
     const pillClass=concluido?'ok':(resp?'':'pendente');
     const pillIcon=concluido?'bi-check-circle-fill':(resp?'bi-person-fill':'bi-hourglass-split');
-    const pillText=concluido?'Concluído':(resp||'Pendente');
+    const pillText=concluido?'Concluído':(resp||'Sem técnico');
     const rastroCard=(c.tecnicoOriginal&&c.tecnicoOriginal!==c.tecnicoResponsavel)?`<div class="rastro-line"><i class="bi bi-arrow-repeat"></i> Iniciado por ${c.tecnicoOriginal}</div>`:'';
     return `<div class="card-chamado" onclick="window.toggleCard(this)">
         <div class="sla-bar bg-urg-${urgKey}"></div>
@@ -846,7 +867,7 @@ function buildCardHtml(c,id){
 
 function renderNovos(){
     const grid=document.getElementById('gridNovos');
-    const novos=todosOsChamados.filter(({c})=>!c.tecnicoResponsavel).slice(0,6);
+    const novos=todosOsChamados.filter(({c})=>ehNovo(c)).slice(0,6);
     document.getElementById('pulseDot').style.display=novos.length>0?'inline-block':'none';
     grid.innerHTML=novos.length?novos.map(({c,id})=>buildCardHtml(c,id)).join(''):
         `<div class="empty-state"><i class="bi bi-check2-all"></i><p>Nenhum chamado aguardando técnico.</p></div>`;
@@ -858,7 +879,7 @@ function renderChamados(filtro){
     let lista=todosOsChamados.filter(({c})=>{
         const dt=c.dataCriacao?.toDate();
         let dtF=dt?`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`:"";
-        let exibir=(filtro==="Pendentes"&&c.status!=="Concluído")||(filtro==="Minha Fila"&&c.tecnicoResponsavel===tNome)||(filtro==="Abertos"&&!c.tecnicoResponsavel)||(filtro==="Concluído"&&c.status==="Concluído");
+        let exibir=(filtro==="Pendentes"&&(escopoPendentes==="todos"?ehEmAtendimento(c):ehPendente(c)))||(filtro==="Minha Fila"&&ehMinhaFila(c))||(filtro==="Abertos"&&ehNovo(c))||(filtro==="Concluído"&&c.status==="Concluído");
         if(dataFiltro&&dtF!==dataFiltro)exibir=false;
         return exibir;
     });
@@ -870,9 +891,9 @@ function assinarChamados(){
 onSnapshot(query(collection(db,"chamados"),orderBy("dataCriacao","desc")),snapshot=>{
     // Chamados excluídos (exclusão lógica) permanecem no banco para auditoria, mas somem de todas as telas e contadores.
     todosOsChamados=snapshot.docs.map(d=>({id:d.id,c:d.data()})).filter(({c})=>!c.excluido);
-    const abertos   = todosOsChamados.filter(({c})=>!c.tecnicoResponsavel && c.status!=="Concluído").length;
-    const pendentes  = todosOsChamados.filter(({c})=>c.status!=="Concluído").length;
-    const minha      = todosOsChamados.filter(({c})=>c.tecnicoResponsavel===tNome).length;
+    const abertos   = todosOsChamados.filter(({c})=>ehNovo(c)).length;
+    const pendentes  = todosOsChamados.filter(({c})=>ehPendente(c)).length;
+    const minha      = todosOsChamados.filter(({c})=>ehMinhaFila(c)).length;
     const concluidos = todosOsChamados.filter(({c})=>c.status==="Concluído").length;
     const alta       = todosOsChamados.filter(({c})=>c.urgencia==="Alta" && c.status!=="Concluído").length;
 
@@ -1265,11 +1286,17 @@ window.abrirChat=(chamadoId)=>{
 };
 
 window.capturar=async(id)=>{
-    if(confirm("Capturar chamado?")){
+    if(!confirm("Capturar chamado?"))return;
+    if(!tNome){alert("Técnico não identificado. Recarregue a página e tente novamente.");return;}
+    try{
         const docRef=doc(db,"chamados",id);const snap=await getDoc(docRef);const dados=snap.data();
+        if(dados.tecnicoResponsavel&&dados.tecnicoResponsavel!==tNome){alert(`Este chamado já foi capturado por ${dados.tecnicoResponsavel}.`);return;}
         const rastro={status:"Em Atendimento",tecnicoResponsavel:tNome};
         if(!dados.tecnicoOriginal)rastro.tecnicoOriginal=tNome;
         await updateDoc(docRef,rastro);
+    }catch(e){
+        console.error('[admin] falha ao capturar',e);
+        alert('Não foi possível capturar o chamado.');
     }
 };
 // ===== Modal Responder (mensagem + anexos) =====
