@@ -1,0 +1,15 @@
+# Backup diário (Firestore + anexos). Instalação (root):
+#   install -m 750 deploy/backup-diario.sh /opt/helpdesk-deploy/
+#   install -m 640 deploy/backup_firestore.py /opt/helpdesk-deploy/
+#   cp deploy/backup-diario.service deploy/backup-diario.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now backup-diario.timer
+[Unit]
+Description=Backup diário do Sistema de Chamados (Firestore + anexos)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/helpdesk-deploy/backup-diario.sh
+Nice=10
+IOSchedulingClass=idle
