@@ -1,0 +1,16 @@
+# Deploy automático do Helpdesk — executado pelo helpdesk-deploy.timer.
+# Instalação (na VPS, como root):
+#   mkdir -p /opt/helpdesk-deploy
+#   install -m 750 deploy/deploy-helpdesk.sh /opt/helpdesk-deploy/
+#   cp deploy/helpdesk-deploy.service deploy/helpdesk-deploy.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now helpdesk-deploy.timer
+#   systemctl list-timers helpdesk-deploy.timer
+
+[Unit]
+Description=Deploy automático do Helpdesk (main do GitHub -> /var/www/helpdesk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/helpdesk-deploy/deploy-helpdesk.sh

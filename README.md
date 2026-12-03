@@ -49,6 +49,8 @@ Para manter no ar, instale o serviço systemd de `server/delta-anexos.service` (
 
 **2. nginx:** use `deploy/nginx.conf.example` como base (contém os blocos de proxy e o `client_max_body_size` necessário para uploads). Depois: `sudo nginx -t && sudo systemctl reload nginx`.
 
+**Deploy automático:** na VPS, o timer `helpdesk-deploy.timer` confere a `main` a cada 5 minutos e, quando há commit novo, copia `public/` para `/var/www/helpdesk` (e atualiza/reinicia a API de anexos se o `server/app.py` mudou). Backup do que foi sobrescrito em `/var/backups/helpdesk/`. Logs: `journalctl -u helpdesk-deploy -n 50`. Instalação no topo de `deploy/helpdesk-deploy.service`. **Ou seja: o que entra na `main` vai pro ar em até 5 minutos.**
+
 **3. Teste rápido:** `curl -i -X POST http://SEU_IP/api/chamados/teste/anexos` deve responder **401** (`{"erro":"Token de autenticação ausente."}`). Se responder **404**, o proxy do nginx ainda não está ativo.
 
 ---
