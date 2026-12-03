@@ -640,11 +640,7 @@
     <p class="modal-sub">Selecione o novo responsável:</p>
     <select id="selectNovoAdm" class="adm-select" style="width:100%;">
         <option value="" disabled selected>Escolha um ADM...</option>
-        <option value="Lucas">Lucas</option>
-        <option value="Gustavo">Gustavo</option>
-        <option value="Jean">Jean</option>
-        <option value="Zequias">Zequias</option>
-        <option value="Ramon">Ramon</option>
+        <!-- opções preenchidas a partir da coleção "admins" (ver preencherSelectTransferencia) -->
     </select>
     <div class="modal-actions">
         <button id="btnConfirmarTransferencia" class="act act-primary flex1">Confirmar</button>
@@ -1350,6 +1346,13 @@ document.getElementById('btnEnviarRespTec').onclick=async()=>{
         btn.disabled=false;btn.innerText='Enviar';
     }
 };
+// Lista de transferência vem da coleção "admins" — o nome tem que ser idêntico ao
+// tNome de quem vai receber, senão o chamado fica sem ninguém que consiga finalizar.
+function preencherSelectTransferencia(){
+    const sel=document.getElementById('selectNovoAdm');if(!sel)return;
+    const nomes=[...new Set(rosterTecnicos)].filter(n=>n!==tNome).sort((a,b)=>a.localeCompare(b));
+    sel.innerHTML='<option value="" disabled selected>Escolha um técnico...</option>'+nomes.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+}
 window.abrirModalTransferir=(id)=>{idEmFoco=id;document.getElementById('selectNovoAdm').value="";document.getElementById('modalTransferir').style.display='block';};
 document.getElementById('btnConfirmarTransferencia').onclick=async()=>{
     const novo=document.getElementById('selectNovoAdm').value;if(!novo)return alert("Selecione um técnico!");
@@ -1405,6 +1408,7 @@ function iniciarPainel(){
         rosterTecnicos=s.docs.map(d=>d.data().nome).filter(Boolean);
         if(!rosterTecnicos.includes(tNome))rosterTecnicos.push(tNome);
         renderPresenca();
+        preencherSelectTransferencia();
     }).catch(()=>{rosterTecnicos=[tNome];renderPresenca();});
 
     // Presença em tempo real

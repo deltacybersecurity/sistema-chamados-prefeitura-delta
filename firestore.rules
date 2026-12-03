@@ -44,10 +44,10 @@ service cloud.firestore {
         isDono()
         && resource.data.status != 'Concluído'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mensagens','anexos'])
-        && request.resource.data.mensagens.size() >= resource.data.mensagens.size()
-        && request.resource.data.mensagens.size() <= resource.data.mensagens.size() + 1
+        && request.resource.data.get('mensagens', []).size() >= resource.data.get('mensagens', []).size()
+        && request.resource.data.get('mensagens', []).size() <= resource.data.get('mensagens', []).size() + 1
         && (!('anexos' in request.resource.data.diff(resource.data).affectedKeys())
-            || resource.data.anexos.size() == 0)
+            || resource.data.get('anexos', []).size() == 0)
       );
 
       allow delete: if false;
@@ -76,9 +76,22 @@ service cloud.firestore {
       allow write: if isAdmin() && request.auth.uid == uid;
     }
 
-    // tecnicos e resetSenha: o código deste repositório não usa nenhuma das
-    // duas. Se não forem usadas em outro lugar, ficam fechadas pelo catch-all.
-    // (Se o reset de senha for usado, recoloque o bloco antigo.)
+    // TECNICOS — legado (o código atual usa "admins"). Antes qualquer conta
+    // logada lia, inclusive cadastro pendente; agora só técnico.
+    match /tecnicos/{document=**} {
+      allow read:  if isAdmin();
+      allow write: if false;
+    }
+
+    // RESET DE SENHA — mantido como estava (criação pública porém validada)
+    match /resetSenha/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['email','status','dataSolicitacao'])
+                    && request.resource.data.email is string
+                    && request.resource.data.email.size() < 254
+                    && request.resource.data.status == 'pendente';
+      allow read, update: if isAdmin();
+      allow delete: if false;
+    }
 
     match /{document=**} { allow read, write: if false; }
   }
