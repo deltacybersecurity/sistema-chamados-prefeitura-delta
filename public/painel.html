@@ -478,10 +478,10 @@
 
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, collection, doc, setDoc, updateDoc, getDoc, onSnapshot, query, where, serverTimestamp }
+    import { getFirestore, collection, doc, setDoc, updateDoc, getDoc, onSnapshot, query, where, serverTimestamp, runTransaction }
         from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
     import { getAuth, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
-    import { adicionarArquivos, renderPreview, subirAnexos, renderAnexosEnviados } from "./js/anexos.js";
+    import { adicionarArquivos, renderPreview, subirAnexos, renderAnexosEnviados, configurarAnexos } from "./js/anexos.js";
 
     const firebaseConfig = {
         apiKey: "AIzaSyCpXcAHwayq8AN3VR7Sj7VYteAwSluKovo",
@@ -499,6 +499,20 @@
     let perfil = null;          // { uid, nome, sobrenome, setor, ... }
     let meusChamados = [];
     let tabAtual = 'andamento';
+
+    // Lê o chamado e grava numa TRANSAÇÃO: se o técnico gravou no meio, o
+    // Firestore repete com os dados novos — nenhuma mensagem se perde.
+    // fn(dados) devolve o objeto de update, ou null para não gravar.
+    async function atualizarChamado(id, fn) {
+        return runTransaction(db, async (tx) => {
+            const ref = doc(db, 'chamados', id);
+            const sn = await tx.get(ref);
+            if (!sn.exists()) throw new Error('Chamado não encontrado.');
+            const upd = fn(sn.data());
+            if (upd) tx.update(ref, upd);
+            return upd;
+        });
+    }
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
@@ -528,6 +542,8 @@
     window.sair = async () => { await signOut(auth); location.replace('index.html'); };
 
     function iniciar() {
+        // Anexos só são entregues com o token de login (ver js/anexos.js).
+        configurarAnexos({ obterToken: () => auth.currentUser.getIdToken() });
         document.getElementById('loading').style.display = 'none';
         document.getElementById('app').style.display = 'block';
 
@@ -645,15 +661,15 @@
         p.status = 'enviando'; renderChatUsuario();
         try {
             const anexos = p.arquivos.length ? await subirAnexos(await auth.currentUser.getIdToken(), p.chamadoId, 'mensagens', p.arquivos) : [];
-            const ref = doc(db, 'chamados', p.chamadoId); const sn = await getDoc(ref);
-            const dados = sn.data();
             const agora = new Date().toLocaleString('pt-BR');
-            // Ao responder marco como lidas só as mensagens do técnico (eu as vi); preservo o recibo das minhas.
-            const novas = (dados.mensagens || []).map(m => ehTecnico(m, dados) ? { ...m, lido: true } : m);
             const nova = { autor: perfil.nome, autorUid: perfil.uid, texto: p.texto || '(anexo enviado)', data: agora, lido: false };
             if (anexos.length) nova.anexos = anexos;
-            novas.push(nova);
-            await updateDoc(ref, { mensagens: novas });
+            await atualizarChamado(p.chamadoId, (dados) => {
+                // Ao responder marco como lidas só as mensagens do técnico (eu as vi); preservo o recibo das minhas.
+                const novas = (dados.mensagens || []).map(m => ehTecnico(m, dados) ? { ...m, lido: true } : m);
+                novas.push(nova);
+                return { mensagens: novas };
+            });
             pendentesUChat = pendentesUChat.filter(x => x !== p);   // sucesso: o snapshot traz a mensagem real
             renderChatUsuario();
         } catch (e) { console.error('[painel] falha ao enviar no chat', e); p.status = 'falhou'; p.erro = e.message; renderChatUsuario(); }
@@ -790,8 +806,13 @@
         if (!item) return;
         const c = item.c;
         if (!(c.mensagens || []).some(m => ehTecnico(m, c) && !m.lido)) return;
-        const novas = (c.mensagens || []).map(m => (ehTecnico(m, c) && !m.lido) ? { ...m, lido: true } : m);
-        try { await updateDoc(doc(db, 'chamados', id), { mensagens: novas }); } catch (e) { console.error('[painel] falha ao marcar lidas', e); }
+        try {
+            await atualizarChamado(id, (d) => {
+                const ms = d.mensagens || [];
+                if (d.status === 'Concluído' || !ms.some(m => ehTecnico(m, d) && !m.lido)) return null;
+                return { mensagens: ms.map(m => (ehTecnico(m, d) && !m.lido) ? { ...m, lido: true } : m) };
+            });
+        } catch (e) { console.error('[painel] falha ao marcar lidas', e); }
     }
     // Abre a conversa de um chamado específico (a partir do card ou da lista de conversas).
     window.abrirConversaUsuario = (id) => {
@@ -881,11 +902,13 @@
                 ? await subirAnexos(await auth.currentUser.getIdToken(), respId, 'mensagens', arquivosResposta)
                 : [];
             const agora = new Date().toLocaleString('pt-BR');
-            const novas = (respMsgsAtuais || []).map(m => ({ ...m, lido: true }));
             const nova = { autor: perfil.nome, autorUid: perfil.uid, texto: txt || '(anexo enviado)', data: agora, lido: false };
             if (anexos.length) nova.anexos = anexos;
-            novas.push(nova);
-            await updateDoc(doc(db, 'chamados', respId), { mensagens: novas });
+            await atualizarChamado(respId, (dados) => {
+                const novas = (dados.mensagens || []).map(m => ({ ...m, lido: true }));
+                novas.push(nova);
+                return { mensagens: novas };
+            });
             fecharModalResposta();
         } catch (e) {
             console.error('[painel] falha ao responder', e);

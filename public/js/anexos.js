@@ -20,6 +20,51 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 // Só aceita links para a nossa pasta de uploads (bloqueia "javascript:" e sites externos).
 const urlSegura = (u) => (typeof u === "string" && u.startsWith(UPLOAD_API_ORIGIN + "/uploads/")) ? esc(u) : "#";
 
+// ===== Anexos protegidos por login =====
+// O servidor só entrega /uploads/... com o token do Firebase no cabeçalho
+// Authorization. Como <img src> e <a href> não mandam cabeçalho, os anexos são
+// desenhados com data-anexo-src / data-anexo-href e este módulo baixa cada um
+// com o token e troca por uma URL local (blob:). Um MutationObserver faz isso
+// automaticamente para qualquer anexo que aparecer na tela.
+let obterToken = null;
+const cacheBlobs = new Map();   // url -> Promise<blobUrl>
+
+/** Chamar uma vez por página, depois do login: configurarAnexos({ obterToken: () => auth.currentUser.getIdToken() }) */
+export function configurarAnexos(opcoes) {
+    obterToken = opcoes.obterToken;
+    hidratarAnexos(document);
+    new MutationObserver((mudancas) => {
+        for (const m of mudancas) for (const n of m.addedNodes) if (n.nodeType === 1) hidratarAnexos(n);
+    }).observe(document.body, { childList: true, subtree: true });
+}
+
+function baixarAnexo(url) {
+    if (!cacheBlobs.has(url)) {
+        const p = (async () => {
+            const token = obterToken ? await obterToken() : null;
+            const resp = await fetch(url, token ? { headers: { "Authorization": `Bearer ${token}` } } : {});
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            return URL.createObjectURL(await resp.blob());
+        })();
+        p.catch(() => cacheBlobs.delete(url));   // falhou: tenta de novo na próxima vez
+        cacheBlobs.set(url, p);
+    }
+    return cacheBlobs.get(url);
+}
+
+function hidratarAnexos(raiz) {
+    const alvos = raiz.matches?.("[data-anexo-src],[data-anexo-href]") ? [raiz] : [];
+    alvos.push(...(raiz.querySelectorAll?.("[data-anexo-src],[data-anexo-href]") || []));
+    for (const el of alvos) {
+        const ehImg = el.hasAttribute("data-anexo-src");
+        const url = el.getAttribute(ehImg ? "data-anexo-src" : "data-anexo-href");
+        el.removeAttribute(ehImg ? "data-anexo-src" : "data-anexo-href");
+        baixarAnexo(url)
+            .then(blobUrl => { if (ehImg) el.src = blobUrl; else el.href = blobUrl; })
+            .catch(e => { console.warn("[anexos] não foi possível carregar", url, e.message); el.classList.add("anexo-erro-carga"); el.title = "Não foi possível carregar o anexo"; });
+    }
+}
+
 export function iconeArquivo(tipo) {
     tipo = tipo || "";
     if (tipo.startsWith("image/")) return "bi-file-earmark-image";
@@ -121,9 +166,13 @@ export function renderAnexosEnviados(anexos) {
     return `<div class="anexos-lista">${anexos.map(a => {
         const isImg = (a.tipo || "").startsWith("image/");
         const url = urlSegura(a.url), nome = esc(a.nome);
-        return `<a href="${url}" target="_blank" rel="noopener" class="anexo-item" title="${nome}">
+        // href/src reais são preenchidos por hidratarAnexos (download com token).
+        // Imagens e PDF abrem numa aba; os demais baixam com o nome original.
+        const abreNaAba = isImg || a.tipo === "application/pdf";
+        const alvo = url === "#" ? `href="#"` : `href="#" data-anexo-href="${url}"`;
+        return `<a ${alvo} ${abreNaAba ? 'target="_blank" rel="noopener"' : `download="${nome}"`} class="anexo-item" title="${nome}">
             ${isImg
-                ? `<img src="${url}" class="anexo-thumb" alt="${nome}">`
+                ? `<img ${url === "#" ? "" : `data-anexo-src="${url}"`} class="anexo-thumb" alt="${nome}">`
                 : `<i class="bi ${iconeArquivo(a.tipo)} anexo-file-ico"></i><span class="anexo-item-nome">${nome}</span>`}
         </a>`;
     }).join("")}</div>`;

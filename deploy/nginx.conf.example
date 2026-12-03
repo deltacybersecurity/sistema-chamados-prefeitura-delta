@@ -41,16 +41,14 @@ server {
     }
 
     # --- Download/exibição dos anexos ---
-    # Opção A (simples): o Flask serve os arquivos (rota /uploads/<path> do app.py).
+    # SEMPRE pelo Flask: ele confere o token e se a pessoa pode ver o chamado.
+    # NÃO troque por "alias" para a pasta de uploads — isso deixaria qualquer
+    # anexo aberto para quem tiver o link, sem login.
     location /uploads/ {
         proxy_pass http://127.0.0.1:5001;
         proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
     }
-    # Opção B (mais rápida): o nginx serve direto do disco, sem passar pelo Flask.
-    # Para usar, comente o location acima e descomente este (AJUSTE o caminho):
-    # location /uploads/ {
-    #     alias /home/cyber/sistema-chamados-prefeitura-delta/server/uploads/;
-    # }
 
     # Site estático (index.html, painel.html, admin.html, ...).
     error_page 404 /404.html;
