@@ -15,6 +15,11 @@ export const ANEXO_ACCEPT = "image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
 export const ANEXO_MAX_MB = 10;
 export const ANEXO_MAX_FILES = 5;
 
+// Nome e url dos anexos vêm do Firestore (o cliente grava): sempre escapar.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Só aceita links para a nossa pasta de uploads (bloqueia "javascript:" e sites externos).
+const urlSegura = (u) => (typeof u === "string" && u.startsWith(UPLOAD_API_ORIGIN + "/uploads/")) ? esc(u) : "#";
+
 export function iconeArquivo(tipo) {
     tipo = tipo || "";
     if (tipo.startsWith("image/")) return "bi-file-earmark-image";
@@ -62,7 +67,7 @@ export function renderPreview(arquivos, onRemoveFn) {
         const url = URL.createObjectURL(f);
         return `<div class="anexo-chip">
             ${isImg ? `<img src="${url}" class="anexo-thumb" alt="">` : `<i class="bi ${iconeArquivo(f.type)} anexo-file-ico"></i>`}
-            <span class="anexo-nome" title="${f.name}">${f.name}</span>
+            <span class="anexo-nome" title="${esc(f.name)}">${esc(f.name)}</span>
             <span class="anexo-tam">${formatarTamanho(f.size)}</span>
             <button type="button" class="anexo-remove" onclick="${onRemoveFn}(${i})" aria-label="Remover anexo"><i class="bi bi-x"></i></button>
         </div>`;
@@ -115,10 +120,11 @@ export function renderAnexosEnviados(anexos) {
     if (!anexos || !anexos.length) return "";
     return `<div class="anexos-lista">${anexos.map(a => {
         const isImg = (a.tipo || "").startsWith("image/");
-        return `<a href="${a.url}" target="_blank" rel="noopener" class="anexo-item" title="${a.nome}">
+        const url = urlSegura(a.url), nome = esc(a.nome);
+        return `<a href="${url}" target="_blank" rel="noopener" class="anexo-item" title="${nome}">
             ${isImg
-                ? `<img src="${a.url}" class="anexo-thumb" alt="${a.nome}">`
-                : `<i class="bi ${iconeArquivo(a.tipo)} anexo-file-ico"></i><span class="anexo-item-nome">${a.nome}</span>`}
+                ? `<img src="${url}" class="anexo-thumb" alt="${nome}">`
+                : `<i class="bi ${iconeArquivo(a.tipo)} anexo-file-ico"></i><span class="anexo-item-nome">${nome}</span>`}
         </a>`;
     }).join("")}</div>`;
 }
