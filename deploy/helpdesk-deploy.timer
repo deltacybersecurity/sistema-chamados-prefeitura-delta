@@ -1,0 +1,10 @@
+[Unit]
+Description=Confere a main do GitHub a cada 5 minutos e faz o deploy do Helpdesk
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
