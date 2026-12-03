@@ -22,4 +22,16 @@ fi
 echo "[backup] anexos: $(find "$DEST/$HOJE" -type f | wc -l) arquivos em $DEST/$HOJE ($(du -sh "$DEST" | cut -f1) no total)"
 ls -1d "$DEST"/20??-??-?? 2>/dev/null | head -n -30 | xargs -r rm -rf
 
+# 3) Cópia fora da VPS (Google Drive, remote "gdrive" do rclone com escopo
+#    drive.file: só enxerga os arquivos que ele mesmo criou). Só "copy", nunca
+#    "sync": nada é apagado no Drive, nem quando some da VPS.
+if command -v rclone >/dev/null && rclone listremotes 2>/dev/null | grep -q '^gdrive:$'; then
+    PASTA=gdrive:Backup-Helpdesk-Delta
+    rclone copy /var/backups/firestore "$PASTA/firestore" --max-age 72h || FALHOU=1
+    rclone copy "$DEST/$HOJE" "$PASTA/anexos" || FALHOU=1
+    echo "[backup] cópia no Google Drive: $(rclone size "$PASTA" 2>/dev/null | tr '\n' ' ')"
+else
+    echo "[backup] Google Drive não configurado (rclone remote 'gdrive') — cópia externa pulada"
+fi
+
 exit $FALHOU
