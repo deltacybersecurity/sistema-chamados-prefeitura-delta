@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    // Solicitante só age depois que um técnico aprova o cadastro.
+    function isAprovado() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.status == 'aprovado';
+    }
+    function texto(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+
+    // CHAMADOS
+    match /chamados/{id} {
+      function isDono() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+
+      allow read: if isAdmin() || isDono();
+
+      // Criação: só cadastro aprovado, só campos conhecidos, sempre "Aberto",
+      // sem técnico, sem mensagens e sem anexos (anexos entram depois via API).
+      allow create: if isAprovado()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+             'ownerUid','nome','sobrenome','departamento','titulo','descricao',
+             'urgencia','status','dataCriacao','mensagens','anexos'])
+        && request.resource.data.status == 'Aberto'
+        && request.resource.data.urgencia in ['Alta','Média','Baixa']
+        && request.resource.data.dataCriacao == request.time
+        && texto(request.resource.data.titulo, 200)
+        && texto(request.resource.data.descricao, 5000)
+        && request.resource.data.mensagens.size() == 0
+        && request.resource.data.anexos.size() == 0;
+
+      // Técnico: altera tudo (capturar, transferir, finalizar, excluir lógico).
+      // Dono: só pode mexer em "mensagens" (acrescentar / marcar lidas) e
+      // preencher "anexos" UMA vez (logo após abrir). Status, técnico,
+      // solução, ownerUid etc. ficam travados para ele.
+      allow update: if isAdmin() || (
+        isDono()
+        && resource.data.status != 'Concluído'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mensagens','anexos'])
+        && request.resource.data.mensagens.size() >= resource.data.mensagens.size()
+        && request.resource.data.mensagens.size() <= resource.data.mensagens.size() + 1
+        && (!('anexos' in request.resource.data.diff(resource.data).affectedKeys())
+            || resource.data.anexos.size() == 0)
+      );
+
+      allow delete: if false;
+    }
+
+    // USUARIOS (sem mudança — já estava certo)
+    match /usuarios/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn() && request.auth.uid == uid && (
+                      request.resource.data.status == 'pendente' ||
+                      (request.resource.data.status == 'aprovado' && isAdmin())
+                    );
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ADMINS
+    match /admins/{uid} {
+      allow read:  if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+
+    // PRESENCA — documento com id = uid do técnico (ver ajuste no admin.html)
+    match /presenca/{uid} {
+      allow read:  if isAdmin();
+      allow write: if isAdmin() && request.auth.uid == uid;
+    }
+
+    // tecnicos e resetSenha: o código deste repositório não usa nenhuma das
+    // duas. Se não forem usadas em outro lugar, ficam fechadas pelo catch-all.
+    // (Se o reset de senha for usado, recoloque o bloco antigo.)
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
