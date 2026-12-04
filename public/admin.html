@@ -697,7 +697,7 @@ updateClock();setInterval(updateClock,10000);
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
 import{getFirestore,collection,onSnapshot,query,orderBy,doc,updateDoc,serverTimestamp,getDoc,getDocs,setDoc,where,deleteDoc,runTransaction}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 import{getAuth,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
-import{adicionarArquivos,renderPreview,subirAnexos,renderAnexosEnviados,configurarAnexos}from"./js/anexos.js";
+import{adicionarArquivos,renderPreview,subirAnexos,renderAnexosEnviados,configurarAnexos}from"./js/anexos.js?v=20261204";
 
 const app=initializeApp({apiKey:"AIzaSyCpXcAHwayq8AN3VR7Sj7VYteAwSluKovo",authDomain:"sistema-chamados-c3e61.firebaseapp.com",projectId:"sistema-chamados-c3e61",storageBucket:"sistema-chamados-c3e61.firebasestorage.app",appId:"1:782902435377:web:937600794bd6b7c0397f10"});
 const db=getFirestore(app);
