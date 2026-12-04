@@ -273,8 +273,19 @@
         body[data-card="dark"] .cartao-natal .assinatura { color: #f3a5a9; }
         body[data-card="dark"] .cartao-natal .dica i { color: #7fd1a6; }
 
+        .natal-curto { display: none; }
+        /* Celular: tudo precisa caber sem rolar até o campo de e-mail */
         @media (max-width: 760px) {
-            .selo-natal { margin: 6px 0 0; display: flex; width: max-content; }
+            .selo-natal { display: none !important; }
+            .natal-longo, .cartao-natal .dica { display: none; }
+            .natal-curto { display: block; }
+            .cartao-natal { margin: -10px 0 12px; padding: 10px 12px 10px 46px; font-size: .78rem; }
+            .cartao-natal svg { left: 11px; top: 11px; width: 24px; height: 24px; }
+            .cartao-natal .assinatura { margin-top: 3px; }
+            .auth-visual { padding: 22px 30px 4px; }
+            .auth-visual img { max-width: 150px; }
+            .auth-form { padding-top: 18px; }
+            .login-subtitle { margin-bottom: 18px; }
         }
         @media (prefers-reduced-motion: reduce) {
             .luzes span { animation: none; }
@@ -318,7 +329,8 @@
                         <circle cx="12.4" cy="25.2" r="1.1" fill="#5aa9e6"/><circle cx="17.4" cy="14.4" r="1" fill="#e2453c"/>
                     </svg>
                     <strong>Feliz Natal e um próspero <span id="anoNovo">Ano Novo</span>!</strong>
-                    A <b>Delta Cyber Security</b> agradece a todos os servidores da Prefeitura Municipal de Delta pela parceria e confiança neste ano. Que as festas sejam de paz, saúde e muita alegria.
+                    <span class="natal-longo">A <b>Delta Cyber Security</b> agradece a todos os servidores da Prefeitura Municipal de Delta pela parceria e confiança neste ano. Que as festas sejam de paz, saúde e muita alegria.</span>
+                    <span class="natal-curto">Boas festas a todos os servidores da Prefeitura Municipal de Delta!</span>
                     <span class="dica"><i class="bi bi-shield-lock-fill"></i>Presente de segurança: nunca compartilhe sua senha — nem com o Papai Noel.</span>
                     <span class="assinatura">— Equipe Delta Cyber Security</span>
                 </div>
