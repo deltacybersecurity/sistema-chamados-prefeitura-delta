@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Conecta o rclone da VPS ao Google Drive com escopo drive.file (o rclone só
+# enxerga os arquivos que ele mesmo criar). Fluxo sem navegador na VPS:
+#   1) mostra o link do Google; abra no navegador e autorize;
+#   2) o Google manda para http://127.0.0.1:53682/?...code=...  (dá erro no PC,
+#      é esperado) — copie esse endereço e cole quando pedido.
+# O token nunca é exibido na tela.
+set -uo pipefail
+LOG=$(mktemp); chmod 600 "$LOG"
+trap 'pkill -f "rclone authorize" 2>/dev/null; shred -u "$LOG" 2>/dev/null' EXIT
+
+# {"scope":"drive.file"} em base64url
+rclone authorize "drive" "eyJzY29wZSI6ImRyaXZlLmZpbGUifQ" >"$LOG" 2>&1 &
+for _ in $(seq 20); do grep -q "53682/auth" "$LOG" && break; sleep 0.5; done
+LOCAL=$(grep -oE "http://127.0.0.1:53682/auth\?state=[A-Za-z0-9_-]+" "$LOG" | head -1)
+[[ -n "$LOCAL" ]] || { echo "ERRO: rclone não gerou o link"; exit 1; }
+echo "LINK_GOOGLE=$(curl -s -o /dev/null -w '%{redirect_url}' "$LOCAL")"
+echo
+read -r -p "COLE AQUI o endereco da aba 127.0.0.1 (Ctrl+Shift+V) e aperte Enter: " URL
+curl -s "$URL" >/dev/null
+
+# espera o rclone trocar o código pelo token (até 30 s)
+for _ in $(seq 60); do grep -q "End paste" "$LOG" && break; sleep 0.5; done
+BLOCO=$(sed -n '/--->/,/<---/p' "$LOG" | grep -v -e '--->' -e '<---' | tr -d ' \n\r')
+[[ -n "$BLOCO" ]] || { echo "ERRO: o rclone não devolveu o token. Saída:"; grep -v -i token "$LOG" | tail -5; exit 1; }
+
+# o resultado pode vir em JSON direto ou em base64url (rclone novo)
+if [[ "$BLOCO" == \{* ]]; then JSON="$BLOCO"
+else
+    P=$(( (4 - ${#BLOCO} % 4) % 4 )); B64="$BLOCO$(printf '=%.0s' $(seq 1 $P) 2>/dev/null)"
+    JSON=$(printf '%s' "$B64" | tr '_-' '/+' | base64 -d 2>/dev/null)
+fi
+# se vier embrulhado como {"token":"{...}"}, desembrulha
+TOKEN=$(printf '%s' "$JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("token",d); print(t if isinstance(t,str) else json.dumps(t))' 2>/dev/null)
+printf '%s' "$TOKEN" | grep -q '"refresh_token"' || { echo "ERRO: token em formato inesperado (não exibido)"; exit 1; }
+
+rclone config create gdrive drive scope drive.file token "$TOKEN" >/dev/null
+unset TOKEN JSON BLOCO B64
+chmod 600 /root/.config/rclone/rclone.conf
+rclone mkdir gdrive:Backup-Helpdesk-Delta && echo "GOOGLE_DRIVE_CONECTADO" || echo "ERRO: não consegui criar a pasta no Drive"
