@@ -16,7 +16,14 @@ LOCAL=$(grep -oE "http://127.0.0.1:53682/auth\?state=[A-Za-z0-9_-]+" "$LOG" | he
 [[ -n "$LOCAL" ]] || { echo "ERRO: rclone não gerou o link"; exit 1; }
 echo "LINK_GOOGLE=$(curl -s -o /dev/null -w '%{redirect_url}' "$LOCAL")"
 echo
-read -r -p "COLE AQUI o endereco da aba 127.0.0.1 (Ctrl+Shift+V) e aperte Enter: " URL
+# Ignora linhas vazias/lixo (a colagem do Web Console pode chegar com uma
+# quebra de linha antes) e só aceita o endereço de retorno do Google.
+while true; do
+    read -r -p "COLE AQUI o endereco da aba 127.0.0.1 (Ctrl+Shift+V) e aperte Enter: " URL || exit 1
+    URL=$(printf '%s' "$URL" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    [[ "$URL" == http://127.0.0.1:53682/\?*code=* ]] && break
+    [[ -n "$URL" ]] && echo "(isso não parece o endereço da aba 127.0.0.1 — tente de novo)"
+done
 curl -s "$URL" >/dev/null
 
 # espera o rclone trocar o código pelo token (até 30 s)
