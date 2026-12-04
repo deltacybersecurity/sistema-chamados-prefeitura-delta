@@ -41,7 +41,38 @@ fi
 TOKEN=$(printf '%s' "$JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("token",d); print(t if isinstance(t,str) else json.dumps(t))' 2>/dev/null)
 printf '%s' "$TOKEN" | grep -q '"refresh_token"' || { echo "ERRO: token em formato inesperado (não exibido)"; exit 1; }
 
-rclone config create gdrive drive scope drive.file token "$TOKEN" >/dev/null
-unset TOKEN JSON BLOCO B64
-chmod 600 /root/.config/rclone/rclone.conf
-rclone mkdir gdrive:Backup-Helpdesk-Delta && echo "GOOGLE_DRIVE_CONECTADO" || echo "ERRO: não consegui criar a pasta no Drive"
+# Guarda o token num arquivo só do root até confirmar que funcionou (se algo
+# falhar daqui pra frente, dá para tentar de novo sem pedir outro código).
+SALVO=/root/.rclone-token-pendente.json
+( umask 077; printf '%s\n' "$TOKEN" > "$SALVO" )
+unset JSON BLOCO B64
+
+# Escreve a configuração direto (o "rclone config create" desta versão abre
+# um novo pedido de autorização em vez de aceitar o token).
+CONF=/root/.config/rclone/rclone.conf
+mkdir -p "$(dirname "$CONF")" && chmod 700 "$(dirname "$CONF")"
+[[ -f "$CONF" ]] && cp -p "$CONF" "$CONF.bak-$(date +%s)"
+python3 - "$CONF" "$SALVO" <<'PY'
+import configparser, sys
+conf, salvo = sys.argv[1], sys.argv[2]
+c = configparser.RawConfigParser()
+c.read(conf)
+if c.has_section('gdrive'):
+    c.remove_section('gdrive')
+c.add_section('gdrive')
+c.set('gdrive', 'type', 'drive')
+c.set('gdrive', 'scope', 'drive.file')
+c.set('gdrive', 'token', open(salvo).read().strip())
+with open(conf, 'w') as f:
+    c.write(f)
+PY
+chmod 600 "$CONF"
+unset TOKEN
+
+if rclone mkdir gdrive:Backup-Helpdesk-Delta 2>/tmp/rclone-erro.txt; then
+    shred -u "$SALVO"
+    echo "GOOGLE_DRIVE_CONECTADO"
+else
+    echo "ERRO ao acessar o Drive (token guardado em $SALVO para nova tentativa):"
+    tail -3 /tmp/rclone-erro.txt
+fi
