@@ -28,7 +28,7 @@ Como um projeto focado em **Cybersecurity**, o sistema utiliza camadas de prote�
 
 * **Frontend:** HTML5, CSS3 (Glassmorphism UI) e Bootstrap 5.
 * **Banco de dados:** Firebase Firestore (NoSQL) para sincronização Realtime.
-* **Anexos:** API própria em Flask (`server/app.py`) que salva os arquivos em disco na VPS — os anexos **não** vão para o Firebase (evita o custo de armazenamento). O Firestore guarda só os metadados (nome, tipo, tamanho, url).
+* **Anexos:** API própria em Flask (`server/app.py`) que salva os arquivos em disco na VPS e só os entrega com login (dono aprovado do chamado ou técnico) — os anexos **não** vão para o Firebase (evita o custo de armazenamento). O Firestore guarda só os metadados (nome, tipo, tamanho, url).
 * **Documentação:** jsPDF e AutoTable para geração de documentos oficiais.
 
 ## 🌐 Arquitetura & Deploy (VPS)

@@ -640,11 +640,7 @@
     <p class="modal-sub">Selecione o novo responsável:</p>
     <select id="selectNovoAdm" class="adm-select" style="width:100%;">
         <option value="" disabled selected>Escolha um ADM...</option>
-        <option value="Lucas">Lucas</option>
-        <option value="Gustavo">Gustavo</option>
-        <option value="Jean">Jean</option>
-        <option value="Zequias">Zequias</option>
-        <option value="Ramon">Ramon</option>
+        <!-- opções preenchidas a partir da coleção "admins" (ver preencherSelectTransferencia) -->
     </select>
     <div class="modal-actions">
         <button id="btnConfirmarTransferencia" class="act act-primary flex1">Confirmar</button>
@@ -699,9 +695,9 @@ updateClock();setInterval(updateClock,10000);
 
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-import{getFirestore,collection,onSnapshot,query,orderBy,doc,updateDoc,serverTimestamp,getDoc,getDocs,setDoc,where,deleteDoc}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+import{getFirestore,collection,onSnapshot,query,orderBy,doc,updateDoc,serverTimestamp,getDoc,getDocs,setDoc,where,deleteDoc,runTransaction}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 import{getAuth,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence}from"https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
-import{adicionarArquivos,renderPreview,subirAnexos,renderAnexosEnviados}from"./js/anexos.js";
+import{adicionarArquivos,renderPreview,subirAnexos,renderAnexosEnviados,configurarAnexos}from"./js/anexos.js";
 
 const app=initializeApp({apiKey:"AIzaSyCpXcAHwayq8AN3VR7Sj7VYteAwSluKovo",authDomain:"sistema-chamados-c3e61.firebaseapp.com",projectId:"sistema-chamados-c3e61",storageBucket:"sistema-chamados-c3e61.firebasestorage.app",appId:"1:782902435377:web:937600794bd6b7c0397f10"});
 const db=getFirestore(app);
@@ -712,12 +708,25 @@ let tNome=null;                     // nome de exibição do técnico logado (de
 let tUid=null;                      // uid do técnico logado (usado para "Ver como usuário")
 // Escapa texto vindo do banco antes de inserir no HTML (evita XSS armazenado).
 const esc=(s)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Lê o chamado e grava a alteração numa TRANSAÇÃO: se outra pessoa gravou no
+// meio (ex.: o usuário mandou mensagem enquanto eu respondia), o Firestore
+// repete a operação com os dados novos — nenhuma mensagem se perde.
+// fn(dados) devolve o objeto de update, ou null para não gravar nada.
+async function atualizarChamado(id,fn){
+    return runTransaction(db,async tx=>{
+        const ref=doc(db,'chamados',id);const sn=await tx.get(ref);
+        if(!sn.exists())throw new Error('Chamado não encontrado.');
+        const upd=fn(sn.data());if(upd)tx.update(ref,upd);
+        return upd;
+    });
+}
 let idEmFoco="";let visaoAtual="Dashboard";let todosOsChamados=[];let usuariosTodos=[];
 
 /* ===== PRESENÇA: técnicos online/offline ===== */
 const ONLINE_WINDOW=60000;          // considera online se visto nos últimos 60s
 const PALETA=['#0ea5e9','#16a34a','#d97706','#7c3aed','#dc2626','#64748b'];
-let rosterTecnicos=[];              // todos os técnicos (coleção "admins")
+let rosterTecnicos=[];              // nomes de todos os técnicos (coleção "admins")
+let rosterAdmins=[];                // [{uid,nome}] — usado na transferência
 let presencaMap={};                 // nome -> {online, lastSeen(ms)}
 let presRef=null;                   // definido em iniciarPainel (depende de tNome)
 
@@ -810,7 +819,9 @@ window.trocarVisao=(filtro,el)=>{
 // Novo = ninguém capturou ainda. Pendente = capturado por mim e ainda não concluído ("Todos os técnicos" mostra os de todos).
 const ehNovo=c=>!c.tecnicoResponsavel&&c.status!=="Concluído";
 const ehEmAtendimento=c=>!!c.tecnicoResponsavel&&c.status!=="Concluído";
-const ehPendente=c=>ehEmAtendimento(c)&&c.tecnicoResponsavel===tNome;
+// "É meu?" pelo UID (imune a nomes repetidos/digitados diferente); chamados antigos, sem UID, caem no nome.
+const ehMeu=c=>c.tecnicoResponsavelUid?c.tecnicoResponsavelUid===tUid:c.tecnicoResponsavel===tNome;
+const ehPendente=c=>ehEmAtendimento(c)&&ehMeu(c);
 let escopoPendentes='meus';   // 'meus' | 'todos' (seletor na aba Pendentes)
 window.trocarEscopoPendentes=(escopo)=>{
     escopoPendentes=escopo;
@@ -818,7 +829,7 @@ window.trocarEscopoPendentes=(escopo)=>{
     renderChamados('Pendentes');
 };
 // Minha Fila = chamados que eu encerrei (fiquei como responsável e finalizei).
-const ehMinhaFila=c=>c.tecnicoResponsavel===tNome&&c.status==="Concluído";
+const ehMinhaFila=c=>ehMeu(c)&&c.status==="Concluído";
 
 function buildCardHtml(c,id){
     const dt=c.dataCriacao?.toDate();
@@ -857,10 +868,10 @@ function buildCardHtml(c,id){
             <div class="card-actions">
                 <div class="act-row">
                     ${(!concluido&&!resp)?`<button class="act act-fim" onclick="event.stopPropagation();window.capturar('${id}')"><i class="bi bi-hand-index-thumb"></i> Capturar chamado</button>`:''}
-                    ${(!concluido&&resp===tNome)?`<button class="act act-fim" onclick="event.stopPropagation();window.abrirModalFinalizar('${id}')"><i class="bi bi-check-circle-fill"></i> Finalizar</button>`:''}
+                    ${(!concluido&&ehMeu(c))?`<button class="act act-fim" onclick="event.stopPropagation();window.abrirModalFinalizar('${id}')"><i class="bi bi-check-circle-fill"></i> Finalizar</button>`:''}
                     <button class="act act-primary" onclick="event.stopPropagation();window.abrirChat('${id}')"><i class="bi bi-chat-dots-fill"></i> Abrir chat</button>
                 </div>
-                ${(!concluido&&resp===tNome)?`<button class="act act-transf" onclick="event.stopPropagation();window.abrirModalTransferir('${id}')"><i class="bi bi-arrow-left-right"></i> Transferir</button>`:''}
+                ${(!concluido&&ehMeu(c))?`<button class="act act-transf" onclick="event.stopPropagation();window.abrirModalTransferir('${id}')"><i class="bi bi-arrow-left-right"></i> Transferir</button>`:''}
                 ${!concluido?`<button class="act act-danger" onclick="event.stopPropagation();window.excluirChamado('${id}')"><i class="bi bi-trash3"></i> Excluir chamado</button>`:''}
             </div>
         </div>
@@ -1163,7 +1174,7 @@ function renderConversa(chamadoId){
     let acoes='';
     if(ativo){
         if(!c.tecnicoResponsavel)acoes=`<button class="act act-primary" style="padding:6px 12px;width:auto;" onclick="window.capturar('${id}')">Capturar</button>`;
-        else if(c.tecnicoResponsavel===tNome)acoes=`<button class="act act-fim" style="padding:6px 12px;width:auto;" onclick="window.abrirModalFinalizar('${id}')">Finalizar</button><button class="act act-transf" style="padding:6px 12px;width:auto;" onclick="window.abrirModalTransferir('${id}')">Transferir</button>`;
+        else if(ehMeu(c))acoes=`<button class="act act-fim" style="padding:6px 12px;width:auto;" onclick="window.abrirModalFinalizar('${id}')">Finalizar</button><button class="act act-transf" style="padding:6px 12px;width:auto;" onclick="window.abrirModalTransferir('${id}')">Transferir</button>`;
     }
     const dt=c.dataCriacao?.toDate?.();
     document.getElementById('chatHeader').innerHTML=`
@@ -1239,15 +1250,15 @@ async function tentarEnviarPendente(p){
     p.status='enviando';renderConversa(chatFocoId);
     try{
         const anexos=p.arquivos.length?await subirAnexos(await auth.currentUser.getIdToken(),p.chamadoId,'mensagens',p.arquivos):[];
-        const ref=doc(db,"chamados",p.chamadoId);const sn=await getDoc(ref);
-        const dados=sn.data();
         const agora=new Date().toLocaleString('pt-BR');
-        // Ao responder marco como lidas só as mensagens DO USUÁRIO (eu as vi); preservo o recibo das minhas.
-        const novas=(dados.mensagens||[]).map(m=>ehDoUsuario(m,dados)?{...m,lido:true}:m);
         const nova={autor:tNome,autorUid:auth.currentUser.uid,texto:p.texto||'(anexo enviado)',data:agora,lido:false};
         if(anexos.length)nova.anexos=anexos;
-        novas.push(nova);
-        await updateDoc(ref,{mensagens:novas});
+        await atualizarChamado(p.chamadoId,dados=>{
+            // Ao responder marco como lidas só as mensagens DO USUÁRIO (eu as vi); preservo o recibo das minhas.
+            const novas=(dados.mensagens||[]).map(m=>ehDoUsuario(m,dados)?{...m,lido:true}:m);
+            novas.push(nova);
+            return{mensagens:novas};
+        });
         pendentesChat=pendentesChat.filter(x=>x!==p);   // sucesso: o snapshot traz a mensagem real
         if(chatFocoId)renderConversa(chatFocoId);
     }catch(e){console.error('[chat] falha ao enviar',e);p.status='falhou';p.erro=e.message;if(chatFocoId)renderConversa(chatFocoId);}
@@ -1267,8 +1278,11 @@ async function marcarLidasChamado(chamadoId){
     const item=todosOsChamados.find(({id})=>id===chamadoId);if(!item)return;
     const {c,id}=item;
     if(!(c.mensagens||[]).some(m=>ehDoUsuario(m,c)&&!m.lido))return;
-    const novas=(c.mensagens||[]).map(m=>(ehDoUsuario(m,c)&&!m.lido)?{...m,lido:true}:m);
-    try{await updateDoc(doc(db,"chamados",id),{mensagens:novas});}catch(e){console.error('[chat] falha ao marcar lidas',e);}
+    try{await atualizarChamado(id,d=>{
+        const ms=d.mensagens||[];
+        if(!ms.some(m=>ehDoUsuario(m,d)&&!m.lido))return null;
+        return{mensagens:ms.map(m=>(ehDoUsuario(m,d)&&!m.lido)?{...m,lido:true}:m)};
+    });}catch(e){console.error('[chat] falha ao marcar lidas',e);}
 }
 function renderChats(){
     renderListaConversas();
@@ -1290,11 +1304,15 @@ window.capturar=async(id)=>{
     if(!confirm("Capturar chamado?"))return;
     if(!tNome){alert("Técnico não identificado. Recarregue a página e tente novamente.");return;}
     try{
-        const docRef=doc(db,"chamados",id);const snap=await getDoc(docRef);const dados=snap.data();
-        if(dados.tecnicoResponsavel&&dados.tecnicoResponsavel!==tNome){alert(`Este chamado já foi capturado por ${dados.tecnicoResponsavel}.`);return;}
-        const rastro={status:"Em Atendimento",tecnicoResponsavel:tNome};
-        if(!dados.tecnicoOriginal)rastro.tecnicoOriginal=tNome;
-        await updateDoc(docRef,rastro);
+        // Transação: se dois técnicos clicarem juntos, só o primeiro captura.
+        let jaEra=null;
+        await atualizarChamado(id,dados=>{
+            if(dados.tecnicoResponsavel&&!ehMeu(dados)){jaEra=dados.tecnicoResponsavel;return null;}
+            const rastro={status:"Em Atendimento",tecnicoResponsavel:tNome,tecnicoResponsavelUid:tUid};
+            if(!dados.tecnicoOriginal){rastro.tecnicoOriginal=tNome;rastro.tecnicoOriginalUid=tUid;}
+            return rastro;
+        });
+        if(jaEra)alert(`Este chamado já foi capturado por ${jaEra}.`);
     }catch(e){
         console.error('[admin] falha ao capturar',e);
         alert('Não foi possível capturar o chamado.');
@@ -1337,11 +1355,13 @@ document.getElementById('btnEnviarRespTec').onclick=async()=>{
     try{
         const anexos=arquivosRespTec.length?await subirAnexos(await auth.currentUser.getIdToken(),idRespTec,'mensagens',arquivosRespTec):[];
         const agora=new Date().toLocaleString('pt-BR');
-        const novas=(msgsRespTec||[]).map(m=>({...m,lido:true}));
         const nova={autor:tNome,autorUid:auth.currentUser.uid,texto:txt||'(anexo enviado)',data:agora,lido:false};
         if(anexos.length)nova.anexos=anexos;
-        novas.push(nova);
-        await updateDoc(doc(db,"chamados",idRespTec),{mensagens:novas});
+        await atualizarChamado(idRespTec,dados=>{
+            const novas=(dados.mensagens||[]).map(m=>({...m,lido:true}));
+            novas.push(nova);
+            return{mensagens:novas};
+        });
         document.getElementById('modalResponder').style.display='none';
     }catch(e){
         console.error('[admin] falha ao responder',e);
@@ -1350,24 +1370,38 @@ document.getElementById('btnEnviarRespTec').onclick=async()=>{
         btn.disabled=false;btn.innerText='Enviar';
     }
 };
+// Lista de transferência vem da coleção "admins" — o nome tem que ser idêntico ao
+// tNome de quem vai receber, senão o chamado fica sem ninguém que consiga finalizar.
+function preencherSelectTransferencia(){
+    const sel=document.getElementById('selectNovoAdm');if(!sel)return;
+    const outros=rosterAdmins.filter(a=>a.uid!==tUid).sort((a,b)=>a.nome.localeCompare(b.nome));
+    sel.innerHTML='<option value="" disabled selected>Escolha um técnico...</option>'+outros.map(a=>`<option value="${esc(a.uid)}">${esc(a.nome)}</option>`).join('');
+}
 window.abrirModalTransferir=(id)=>{idEmFoco=id;document.getElementById('selectNovoAdm').value="";document.getElementById('modalTransferir').style.display='block';};
 document.getElementById('btnConfirmarTransferencia').onclick=async()=>{
-    const novo=document.getElementById('selectNovoAdm').value;if(!novo)return alert("Selecione um técnico!");
-    const r=doc(db,"chamados",idEmFoco);const sn=await getDoc(r);const ms=sn.data().mensagens||[];
-    const agora=new Date().toLocaleString('pt-BR');
-    ms.push({autor:"Sistema",texto:`🔄 TRANSFERIDO: De ${tNome} para ${novo}`,data:agora,lido:false});
-    await updateDoc(r,{tecnicoResponsavel:novo,mensagens:ms});
-    document.getElementById('modalTransferir').style.display='none';alert("Transferido com sucesso!");
+    const novoUid=document.getElementById('selectNovoAdm').value;if(!novoUid)return alert("Selecione um técnico!");
+    const novo=(rosterAdmins.find(a=>a.uid===novoUid)||{}).nome;if(!novo)return alert("Técnico não encontrado. Recarregue a página.");
+    try{
+        await atualizarChamado(idEmFoco,dados=>{
+            const ms=(dados.mensagens||[]).slice();
+            ms.push({autor:"Sistema",texto:`🔄 TRANSFERIDO: De ${tNome} para ${novo}`,data:new Date().toLocaleString('pt-BR'),lido:false});
+            return{tecnicoResponsavel:novo,tecnicoResponsavelUid:novoUid,mensagens:ms};
+        });
+        document.getElementById('modalTransferir').style.display='none';alert("Transferido com sucesso!");
+    }catch(e){console.error('[admin] falha ao transferir',e);alert('Não foi possível transferir o chamado.');}
 };
 window.abrirModalFinalizar=(id)=>{idEmFoco=id;document.getElementById('modalFinalizar').style.display='block';};
 document.getElementById('btnSalvarConclusao').onclick=async()=>{
     const sol=document.getElementById('solucaoTecnica').value.trim();if(!sol)return alert("Descreva a solução!");
-    const docRef=doc(db,"chamados",idEmFoco);const snap=await getDoc(docRef);
-    const novasMsgs=(snap.data().mensagens||[]).map(m=>({...m,lido:true}));
-    const agora=new Date().toLocaleString('pt-BR');
-    novasMsgs.push({autor:"Sistema",texto:`✅ FINALIZADO EM ${agora}: ${sol}`,data:agora,lido:false});
-    await updateDoc(docRef,{status:"Concluído",solucao:sol,dataFinalizacao:serverTimestamp(),mensagens:novasMsgs});
-    document.getElementById('modalFinalizar').style.display='none';document.getElementById('solucaoTecnica').value="";
+    try{
+        await atualizarChamado(idEmFoco,dados=>{
+            const novasMsgs=(dados.mensagens||[]).map(m=>({...m,lido:true}));
+            const agora=new Date().toLocaleString('pt-BR');
+            novasMsgs.push({autor:"Sistema",texto:`✅ FINALIZADO EM ${agora}: ${sol}`,data:agora,lido:false});
+            return{status:"Concluído",solucao:sol,dataFinalizacao:serverTimestamp(),mensagens:novasMsgs};
+        });
+        document.getElementById('modalFinalizar').style.display='none';document.getElementById('solucaoTecnica').value="";
+    }catch(e){console.error('[admin] falha ao finalizar',e);alert('Não foi possível finalizar o chamado. Nada foi perdido — tente de novo.');}
 };
 document.getElementById('filtroData').onchange=()=>{if(visaoAtual!=='Dashboard')renderChamados(visaoAtual);};
 
@@ -1390,6 +1424,8 @@ document.getElementById('btnPDF').onclick=async()=>{
 
 /* ===== Inicialização do painel: só roda depois de confirmar o técnico autenticado ===== */
 function iniciarPainel(){
+    // Anexos só são entregues com o token de login (ver js/anexos.js).
+    configurarAnexos({obterToken:()=>auth.currentUser.getIdToken()});
     document.getElementById('tecLabel').innerText="OP: "+tNome;
 
     // Presença: marca online e mantém o "batimento"
@@ -1402,9 +1438,11 @@ function iniciarPainel(){
 
     // Lista completa de técnicos (fonte da verdade agora é a coleção 'admins')
     getDocs(collection(db,'admins')).then(s=>{
-        rosterTecnicos=s.docs.map(d=>d.data().nome).filter(Boolean);
+        rosterAdmins=s.docs.map(d=>({uid:d.id,nome:d.data().nome})).filter(a=>a.nome);
+        rosterTecnicos=rosterAdmins.map(a=>a.nome);
         if(!rosterTecnicos.includes(tNome))rosterTecnicos.push(tNome);
         renderPresenca();
+        preencherSelectTransferencia();
     }).catch(()=>{rosterTecnicos=[tNome];renderPresenca();});
 
     // Presença em tempo real

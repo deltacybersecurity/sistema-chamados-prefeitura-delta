@@ -103,20 +103,41 @@ def usuario_autenticado():
     return decodificado['uid']
 
 
+# Cache curto das autorizações: cada miniatura de anexo é uma requisição, e sem
+# isso cada uma faria 2-3 leituras no Firestore. 60 s é pouco o bastante para
+# que uma reprovação/exclusão de cadastro passe a valer quase na hora.
+_CACHE_AUTORIZACAO = {}
+_CACHE_TTL = 60
+
+
 def usuario_pode_acessar_chamado(uid, chamado_id):
-    """Autoriza só o dono do chamado ou um técnico (coleção 'admins') —
-    o mesmo isolamento já usado nas regras do Firestore."""
+    """Autoriza só um técnico (coleção 'admins') ou o dono do chamado com
+    cadastro APROVADO — o mesmo isolamento das regras do Firestore."""
+    chave = (uid, chamado_id)
+    agora = time.time()
+    em_cache = _CACHE_AUTORIZACAO.get(chave)
+    if em_cache and agora - em_cache[1] < _CACHE_TTL:
+        return em_cache[0]
     try:
         doc_admin = db_firestore.collection('admins').document(uid).get(timeout=15)
         if doc_admin.exists:
-            return True
-        doc_chamado = db_firestore.collection('chamados').document(chamado_id).get(timeout=15)
+            permitido = True
+        else:
+            doc_usuario = db_firestore.collection('usuarios').document(uid).get(timeout=15)
+            aprovado = doc_usuario.exists and (doc_usuario.to_dict() or {}).get('status') == 'aprovado'
+            doc_chamado = db_firestore.collection('chamados').document(chamado_id).get(timeout=15)
+            if not doc_chamado.exists:
+                raise ErroRequisicao('Chamado não encontrado.', 404)
+            permitido = aprovado and (doc_chamado.to_dict() or {}).get('ownerUid') == uid
+    except ErroRequisicao:
+        raise
     except Exception as e:
         app.logger.error('Falha ao consultar o Firestore: %r', e)
         raise ErroRequisicao(f'Servidor de anexos não conseguiu falar com o Firebase ({type(e).__name__}).', 502)
-    if not doc_chamado.exists:
-        raise ErroRequisicao('Chamado não encontrado.', 404)
-    return doc_chamado.to_dict().get('ownerUid') == uid
+    if len(_CACHE_AUTORIZACAO) > 5000:
+        _CACHE_AUTORIZACAO.clear()
+    _CACHE_AUTORIZACAO[chave] = (permitido, agora)
+    return permitido
 
 
 @app.route('/api/saude')
@@ -186,13 +207,30 @@ def enviar_anexos(chamado_id):
     return jsonify({'anexos': anexos_salvos})
 
 
+TIPOS_EXIBIDOS_NO_NAVEGADOR = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'}
+
+
 @app.route('/uploads/<path:caminho_relativo>')
 def servir_anexo(caminho_relativo):
-    # Uso simples/direto: o Flask serve o arquivo salvo. Em produção, o Nginx
-    # pode servir a pasta uploads/ diretamente (mais rápido) — ver README de
-    # deploy — mas esta rota funciona sozinha sem depender disso.
-    return send_from_directory(UPLOAD_FOLDER, caminho_relativo)
+    """Entrega um anexo só para quem pode ver o chamado (dono aprovado ou técnico).
+    O navegador manda o token no cabeçalho Authorization (ver js/anexos.js);
+    o nginx encaminha /uploads/ para cá em vez de servir a pasta direto."""
+    partes = caminho_relativo.split('/')
+    if len(partes) != 4 or partes[0] != 'chamados' or partes[2] not in PASTAS_VALIDAS:
+        raise ErroRequisicao('Arquivo não encontrado.', 404)
+    uid = usuario_autenticado()
+    if not usuario_pode_acessar_chamado(uid, partes[1]):
+        raise ErroRequisicao('Você não tem permissão sobre este chamado.', 403)
+
+    ext = extensao_de(partes[3])
+    resposta = send_from_directory(UPLOAD_FOLDER, caminho_relativo,
+                                   as_attachment=ext not in TIPOS_EXIBIDOS_NO_NAVEGADOR)
+    resposta.headers['X-Content-Type-Options'] = 'nosniff'
+    resposta.headers['Cache-Control'] = 'private, max-age=3600'
+    resposta.headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+    return resposta
 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=PORT, debug=True)
+    # Só para desenvolvimento local. Em produção roda pelo gunicorn (systemd).
+    app.run(host='127.0.0.1', port=PORT, debug=False)
