@@ -89,7 +89,27 @@
             background: radial-gradient(120% 120% at 50% 0%, rgba(255,255,255,.55), transparent 70%);
             border-right: 1px solid rgba(32,34,42,.10);
         }
-        .auth-visual img { width: 100%; max-width: 300px; height: auto; filter: drop-shadow(0 10px 22px rgba(0,0,0,.25)); }
+        /* Identidade da Prefeitura na coluna esquerda */
+        .inst { width: 100%; max-width: 300px; display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+        .inst-logo { width: 100%; max-width: 270px; height: auto; display: block; margin-bottom: 22px; }
+        .inst-logo--escuro { display: none; }
+        .inst-kicker {
+            display: inline-flex; align-items: center; gap: 7px; font-size: .68rem; font-weight: 800; letter-spacing: .09em;
+            text-transform: uppercase; color: #1e3a8a; background: rgba(37,99,235,.09); border: 1px solid rgba(37,99,235,.20);
+            padding: 5px 11px; border-radius: 999px; margin-bottom: 14px;
+        }
+        .inst-desc { font-size: .86rem; line-height: 1.55; color: var(--ink-muted); margin: 0 0 18px; font-weight: 500; }
+        .inst-lista { list-style: none; padding: 0; margin: 0 0 22px; display: grid; gap: 12px; width: 100%; }
+        .inst-lista li { display: flex; gap: 11px; align-items: flex-start; font-size: .78rem; color: var(--ink-muted); line-height: 1.4; }
+        .inst-lista i {
+            width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center; font-size: .9rem;
+            color: #0d213f; background: rgba(255,255,255,.65); border: 1px solid rgba(32,34,42,.10);
+        }
+        .inst-lista b { display: block; color: var(--ink); font-weight: 700; font-size: .82rem; }
+        .inst-rodape {
+            width: 100%; padding-top: 14px; border-top: 1px solid rgba(32,34,42,.12);
+            font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-soft);
+        }
 
         /* Coluna direita: formulário */
         .auth-form { flex: 1 1 auto; padding: 44px 42px 34px; text-align: left; }
@@ -154,6 +174,13 @@
             background: radial-gradient(120% 120% at 50% 0%, rgba(255,255,255,.06), transparent 70%);
             border-right-color: var(--glass-border); border-bottom-color: var(--glass-border);
         }
+        body[data-card="dark"] .inst-logo--claro { display: none; }
+        body[data-card="dark"] .inst-logo--escuro { display: block; }
+        body[data-card="dark"] .inst-kicker { color: #bfdbfe; background: rgba(59,130,246,.14); border-color: rgba(147,197,253,.25); }
+        body[data-card="dark"] .inst-desc, body[data-card="dark"] .inst-lista li { color: var(--on-glass-muted); }
+        body[data-card="dark"] .inst-lista b { color: var(--on-glass); }
+        body[data-card="dark"] .inst-lista i { color: #93c5fd; background: rgba(255,255,255,.06); border-color: var(--glass-border); }
+        body[data-card="dark"] .inst-rodape { color: var(--on-glass-soft); border-top-color: var(--glass-border); }
         body[data-card="dark"] .login-title { color: var(--on-glass); }
         body[data-card="dark"] .login-subtitle,
         body[data-card="dark"] .field-label { color: var(--on-glass-muted); }
@@ -188,7 +215,10 @@
                 flex: none; padding: 30px 30px 6px;
                 border-right: none; border-bottom: 1px solid rgba(32,34,42,.10);
             }
-            .auth-visual img { max-width: 200px; }
+            .inst { max-width: none; align-items: center; text-align: center; }
+            .inst-logo { max-width: 220px; margin: 0 auto 12px; }
+            .inst-desc, .inst-lista, .inst-rodape { display: none; }
+            .inst-kicker { margin-bottom: 14px; }
             .auth-form { padding: 26px 26px 26px; }
             .login-title { font-size: 1.7rem; }
         }
@@ -283,7 +313,8 @@
             .cartao-natal svg { left: 11px; top: 11px; width: 24px; height: 24px; }
             .cartao-natal .assinatura { margin-top: 3px; }
             .auth-visual { padding: 22px 30px 4px; }
-            .auth-visual img { max-width: 150px; }
+            .auth-visual img { max-width: 190px; }
+            .inst-kicker { display: none; }
             .auth-form { padding-top: 18px; }
             .login-subtitle { margin-bottom: 18px; }
         }
@@ -311,8 +342,20 @@
                 <button type="button" id="cardThemeToggle" class="card-theme-toggle" title="Mudar cor do card" aria-label="Usar card escuro">
                     <i class="bi bi-moon-stars" id="cardThemeIcon"></i>
                 </button>
+                <!-- Coluna institucional: identidade da Prefeitura (a Delta assina no rodapé) -->
                 <div class="auth-visual">
-                    <img src="assets/logo-delta-full-clean.png" alt="Delta Cyber Security">
+                    <div class="inst">
+                        <img class="inst-logo inst-logo--claro" src="assets/logo-prefeitura-escuro.png" alt="Prefeitura Municipal de Delta">
+                        <img class="inst-logo inst-logo--escuro" src="assets/logo-prefeitura-claro.png" alt="" aria-hidden="true">
+                        <span class="inst-kicker"><i class="bi bi-headset"></i> Central de Atendimento de TI</span>
+                        <p class="inst-desc">Abertura e acompanhamento das solicitações de informática das secretarias da Prefeitura.</p>
+                        <ul class="inst-lista">
+                            <li><i class="bi bi-ticket-detailed"></i><span><b>Abertura de chamados</b>Computadores, rede, impressoras e sistemas.</span></li>
+                            <li><i class="bi bi-arrow-repeat"></i><span><b>Acompanhamento</b>Andamento e respostas da equipe de TI.</span></li>
+                            <li><i class="bi bi-shield-lock"></i><span><b>Acesso protegido</b>Login individual e dados tratados com sigilo.</span></li>
+                        </ul>
+                        <span class="inst-rodape">Delta &middot; Minas Gerais &middot; Gestão 2025–2028</span>
+                    </div>
                 </div>
 
                 <div class="auth-form">
